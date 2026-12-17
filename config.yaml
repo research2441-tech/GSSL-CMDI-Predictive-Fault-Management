@@ -1,0 +1,330 @@
+# =====================================================================
+# GSSL-CMDI predictive fault management - complete numerical configuration
+# Every value used by the code is declared here so that the manuscript
+# tables (test network, fault catalogue, GSSL/CMDI settings, cost terms,
+# constraint limits, benchmarks, sensitivity ranges, DC-FCL, HIL timing)
+# can be traced to a single source.
+# =====================================================================
+
+run:
+  seed: 2026
+  results_dir: results
+  torch_threads: 1            # single thread -> comparable CPU-time/energy measurements
+  dt: 0.02                    # plant integration step = control interval (s)
+  horizon_s: 8.0              # episode length (s) -> 400 control intervals
+  fault_inception_s: 3.0      # fault applied at t = 3.0 s
+  recovery_window_s: 3.0      # post-clearing assessment window (s)
+
+# ---------------------------------------------------------------------
+# Test network: modified IEEE 33-bus radial distribution feeder
+# (Baran & Wu line/load data, 12.66 kV) fed through a 10 MVA, 6 %
+# substation transformer, with PV, BESS, controllable loads and a
+# grid-interface converter (GIC) at the point of common coupling.
+# ---------------------------------------------------------------------
+network:
+  name: Modified IEEE 33-bus feeder
+  v_base_kv: 12.66
+  s_base_mva: 1.0
+  source_voltage_pu: 1.05     # OLTC-regulated secondary voltage
+  source_r_ohm: 0.096         # 10 MVA, 6 %, X/R = 10 referred to 12.66 kV
+  source_x_ohm: 0.962
+  # from, to, R (ohm), X (ohm), ampacity (A); bus numbering 1..33
+  branches:
+    - [1, 2, 0.0922, 0.0470, 400]
+    - [2, 3, 0.4930, 0.2511, 400]
+    - [3, 4, 0.3660, 0.1864, 400]
+    - [4, 5, 0.3811, 0.1941, 400]
+    - [5, 6, 0.8190, 0.7070, 300]
+    - [6, 7, 0.1872, 0.6188, 300]
+    - [7, 8, 0.7114, 0.2351, 300]
+    - [8, 9, 1.0300, 0.7400, 300]
+    - [9, 10, 1.0440, 0.7400, 300]
+    - [10, 11, 0.1966, 0.0650, 150]
+    - [11, 12, 0.3744, 0.1238, 150]
+    - [12, 13, 1.4680, 1.1550, 150]
+    - [13, 14, 0.5416, 0.7129, 150]
+    - [14, 15, 0.5910, 0.5260, 150]
+    - [15, 16, 0.7463, 0.5450, 150]
+    - [16, 17, 1.2890, 1.7210, 150]
+    - [17, 18, 0.7320, 0.5740, 150]
+    - [2, 19, 0.1640, 0.1565, 150]
+    - [19, 20, 1.5042, 1.3554, 150]
+    - [20, 21, 0.4095, 0.4784, 150]
+    - [21, 22, 0.7089, 0.9373, 150]
+    - [3, 23, 0.4512, 0.3083, 200]
+    - [23, 24, 0.8980, 0.7091, 200]
+    - [24, 25, 0.8960, 0.7011, 200]
+    - [6, 26, 0.2030, 0.1034, 250]
+    - [26, 27, 0.2842, 0.1447, 250]
+    - [27, 28, 1.0590, 0.9337, 250]
+    - [28, 29, 0.8042, 0.7006, 250]
+    - [29, 30, 0.5075, 0.2585, 250]
+    - [30, 31, 0.9744, 0.9630, 150]
+    - [31, 32, 0.3105, 0.3619, 150]
+    - [32, 33, 0.3410, 0.5302, 150]
+  # bus, P (kW), Q (kvar); total 3715 kW / 2300 kvar
+  loads:
+    - [2, 100, 60]
+    - [3, 90, 40]
+    - [4, 120, 80]
+    - [5, 60, 30]
+    - [6, 60, 20]
+    - [7, 200, 100]
+    - [8, 200, 100]
+    - [9, 60, 20]
+    - [10, 60, 20]
+    - [11, 45, 30]
+    - [12, 60, 35]
+    - [13, 60, 35]
+    - [14, 120, 80]
+    - [15, 60, 10]
+    - [16, 60, 20]
+    - [17, 60, 20]
+    - [18, 90, 40]
+    - [19, 90, 40]
+    - [20, 90, 40]
+    - [21, 90, 40]
+    - [22, 90, 40]
+    - [23, 90, 50]
+    - [24, 420, 200]
+    - [25, 420, 200]
+    - [26, 60, 25]
+    - [27, 60, 25]
+    - [28, 60, 20]
+    - [29, 120, 70]
+    - [30, 200, 600]
+    - [31, 150, 70]
+    - [32, 210, 100]
+    - [33, 60, 40]
+  # Exponential-recovery (Karlsson-Hill) aggregate load dynamics
+  load_dynamics:
+    tp_s: 0.6                 # active-power recovery time constant
+    tq_s: 0.8                 # reactive-power recovery time constant
+    alpha_t: 2.0              # transient voltage exponent (constant impedance)
+    alpha_s: 0.0              # steady-state exponent (constant power)
+    kp: 1.0                   # active recovery gain
+    kq: 3.0                   # reactive recovery gain (motor-type load share)
+  measurement_noise:
+    voltage_pu: 0.002
+    current_rel: 0.005
+    power_rel: 0.005
+
+resources:
+  pv:                         # bus, rating (MWp); inverter S = 1.1 x rating
+    - [18, 1.0]
+    - [25, 0.8]
+    - [33, 1.0]
+  pv_s_over_p: 1.1
+  pv_current_limit_pu: 1.2    # inverter current limit (x rated current)
+  pv_lag_s: 0.05
+  # LVRT trip envelope: (voltage band upper limit, max continuous time below it)
+  pv_lvrt:
+    - [0.30, 0.15]
+    - [0.50, 0.30]
+    - [0.70, 0.60]
+    - [0.85, 1.50]
+  bess:                       # bus, P rating (MW), energy (MWh), initial SoC
+    - [18, 0.5, 1.0, 0.6]
+    - [33, 0.5, 1.0, 0.6]
+  bess_s_over_p: 1.2
+  bess_current_limit_pu: 1.2
+  bess_eta_ch: 0.95
+  bess_eta_dis: 0.95
+  bess_lag_s: 0.04
+  controllable_loads: [24, 25, 30]   # buses whose demand can be curtailed
+  gic:                        # grid-interface converter at the PCC
+    bus: 1
+    q_rating_mvar: 1.0
+    lag_s: 0.04
+
+limits:
+  soc_min: 0.10
+  soc_max: 0.90
+  grid_p_min_mw: -1.0
+  grid_p_max_mw: 4.5
+  # phase-dependent network limits used by CMDI and by the success test
+  normal:   {v_min: 0.95, v_max: 1.05, i_max: 1.00}
+  fault:    {v_min: 0.00, v_max: 1.10, i_max: 2.00}
+  recovery: {v_min: 0.90, v_max: 1.05, i_max: 1.20}
+  recovery_phase_s: 2.0       # duration of the post-clearing recovery phase
+  fault_detect_v: 0.80        # phase detector: any bus below this -> fault phase
+
+# ---------------------------------------------------------------------
+# Fault catalogue (Section 6). Inception at run.fault_inception_s.
+# id, type, bus, fault resistance (ohm), duration (ms)
+# ---------------------------------------------------------------------
+faults:
+  - [F01, 3LG, 6, 0.5, 160]
+  - [F02, SLG, 9, 2.0, 200]
+  - [F03, LL, 14, 1.0, 120]
+  - [F04, LLG, 18, 0.5, 160]
+  - [F05, 3LG, 22, 1.0, 200]
+  - [F06, SLG, 25, 5.0, 300]
+  - [F07, LLG, 28, 1.0, 160]
+  - [F08, 3LG, 30, 0.1, 120]
+  - [F09, SLG, 33, 10.0, 300]
+  - [F10, LL, 3, 0.5, 100]
+fault_model:
+  z0_over_z1: 3.0             # zero-sequence/positive-sequence Thevenin ratio
+  phase_current_factor: {3LG: 1.0, LL: 1.732, SLG: 3.0, LLG: 1.732}
+
+scenarios:
+  renewable_levels: [0.2, 0.5, 0.8]   # PV availability (fraction of rating)
+  load_levels: [0.9, 1.1, 1.3]        # load multiplier
+  seeds_per_case: 6                   # 10 faults x 3 x 3 x 6 = 540 trials/method
+  evaluation_seed_offset: 100000      # evaluation seeds never used for training
+  pv_ou_sigma: 0.02
+  load_ou_sigma: 0.01
+  cloud_event_depth: [0.10, 0.40]
+  load_step: [-0.05, 0.10]
+
+# ---------------------------------------------------------------------
+# Graph State Space Learning (Section 4, Eqs. 4-5, loss Eq. 7)
+# ---------------------------------------------------------------------
+gssl:
+  latent_dim: 32
+  horizon_steps: 5            # tau = 5 x 20 ms = 100 ms
+  node_features: [V, I, P, Q, P_RE, P_L, SoC, F]
+  node_types: [bus, pv, bess, cload, gic]
+  fault_loss_weight: 0.5      # beta in Eq. (7)
+  training_trials: 160
+  split: [0.70, 0.15, 0.15]   # train / validation / test (by trial, no leakage)
+  sequence_length: 40
+  burn_in: 10
+  batch_size: 16
+  epochs: 40
+  learning_rate: 0.002
+  weight_decay: 0.0001
+  grad_clip: 1.0
+  patience: 6
+  exploration_hold_steps: [5, 25]
+
+# ---------------------------------------------------------------------
+# Constrained Multi-Agent Decision Intelligence (Section 5, Eq. 6)
+# action vector u = [c_RE, q_RE, p_ST, q_ST, s_CL, q_GI]
+# ---------------------------------------------------------------------
+cmdi:
+  agents:
+    renewable:   {c_RE: [0.0, 0.3, 0.1], q_RE: [0.0, 1.0, 0.25]}
+    storage:     {p_ST: [-1.0, 1.0, 0.25], q_ST: [0.0, 1.0, 0.5]}
+    load:        {s_CL: [0.0, 0.2, 0.05]}
+    grid:        {q_GI: [-0.5, 1.0, 0.25]}
+  ramp_per_interval: {c_RE: 0.1, q_RE: 0.5, p_ST: 0.5, q_ST: 0.5, s_CL: 0.05, q_GI: 0.5}
+  lambda_reg: 0.05            # action-variation regularisation in Eq. (6)
+  prediction_blend: 0.6       # weight of predicted-state term inside J(x_t, x_hat, u)
+  trigger_v_pu: 0.005
+  trigger_loading: 0.02
+  trigger_margin: 0.01
+  heartbeat_intervals: 10
+  pred_margin_v: 0.01         # back-off of predicted-state voltage limits (prediction uncertainty)
+  pred_margin_loading: 0.05   # back-off of predicted-state loading limits
+  soc_guard_intervals: 25     # storage agent keeps 0.5 s of energy reserve to its SoC limits
+
+# ---------------------------------------------------------------------
+# Unified objective, Eq. (2): weights, reference values and prices
+# ---------------------------------------------------------------------
+objective:
+  weights: {I: 0.25, V: 0.30, G: 0.15, C: 0.15, E: 0.075, M: 0.075}
+  ref_loading: 0.5            # J_I reference: mean branch loading of 0.5
+  ref_voltage_dev_pu: 0.05    # J_V reference: 5 % RMS deviation
+  ref_grid_mw: 3.715          # J_G reference: base feeder demand
+  price_grid_usd_kwh: 0.12
+  price_bess_usd_kwh: 0.02    # degradation cost of throughput
+  price_shed_usd_kwh: 0.50    # value assigned to curtailed demand
+  price_curt_usd_kwh: 0.05    # lost renewable energy
+  agent_update_energy_j: {renewable: 0.020, storage: 0.020, load: 0.010, grid: 0.010}
+  agent_update_messages: {renewable: 6, storage: 4, load: 6, grid: 2}
+  change_cost_horizon_intervals: 10   # J_E, J_M references: all agents updated every interval for 0.2 s
+  soft_penalty: 20.0          # used only by soft-constraint benchmarks
+
+# ---------------------------------------------------------------------
+# Communication and computational-energy accounting (Sections 7.6, 7.11)
+# ---------------------------------------------------------------------
+communication:
+  latency_intervals: 2        # sensor-to-controller latency (2 x 20 ms), identical for all methods
+  deadband: 0.01              # event-triggered uplink threshold (normalised)
+  heartbeat_intervals: 25     # forced uplink every 0.5 s
+energy:
+  cpu_active_power_w: 15.0    # controller package power used when RAPL is unavailable
+  rapl_path: /sys/class/powercap/intel-rapl:0/energy_uj
+
+# ---------------------------------------------------------------------
+# Benchmarks (Tables 6-7) and ablations (Tables 8-9)
+# ---------------------------------------------------------------------
+benchmarks:
+  threshold:  {v_low: 0.90, v_shed: 0.80, v_high: 0.95}
+  lstm:       {hidden: 64, window: 10}
+  gnn:        {hidden: 32, window: 5, layers: 2}
+  dense_reference: {window: 10}
+  drl:
+    episodes: 300
+    hidden: 128
+    gamma: 0.97
+    lr: 0.0005
+    batch: 64
+    buffer: 60000
+    eps_start: 1.0
+    eps_end: 0.05
+    eps_decay_episodes: 200
+    target_update_steps: 500
+    train_every: 4
+    violation_penalty: 5.0
+
+success:
+  v_recover_1: 0.90           # min bus voltage within t1 after clearing
+  t1_s: 0.5
+  v_recover_2: 0.95           # min bus voltage within t2 after clearing and afterwards
+  t2_s: 2.0
+  v_max: 1.05
+  i_emergency: 1.20           # branch loading allowed between t1 and t2
+  i_continuous: 1.00          # branch loading allowed after t2
+
+statistics:
+  confidence: 0.95
+  bootstrap: 2000
+
+# ---------------------------------------------------------------------
+# Sensitivity study (Table 10): one factor varied, others nominal
+# ---------------------------------------------------------------------
+sensitivity:
+  nominal: {renewable: 0.5, load: 1.1, rf_ohm: 1.0, duration_ms: 160}
+  renewable: [0.1, 0.2, 0.35, 0.5, 0.65, 0.8]
+  load: [0.8, 0.95, 1.1, 1.25, 1.4]
+  rf_ohm: [0.05, 0.5, 1.0, 5.0, 10.0]
+  duration_ms: [80, 160, 240, 320]
+  seeds: 3
+  # combined operating scenarios R1-R4 of Table 10 (numerical definition)
+  combined:
+    R1: {label: Moderate variation, renewable: 0.5, cloud_event_depth: [0.10, 0.20], cloud_ramp_s: 0.4, load: 1.0, load_ou_sigma: 0.01, rf_ohm: 1.0, duration_ms: 160}
+    R2: {label: High variation, renewable: 0.5, cloud_event_depth: [0.30, 0.50], cloud_ramp_s: 0.4, load: 1.2, load_ou_sigma: 0.01, rf_ohm: 1.0, duration_ms: 160}
+    R3: {label: Rapid variation + enhanced fault, renewable: 0.5, cloud_event_depth: [0.30, 0.50], cloud_ramp_s: 0.1, load: 1.2, load_ou_sigma: 0.02, rf_ohm: 0.1, duration_ms: 240}
+    R4: {label: Reduced availability + long fault, renewable: 0.2, cloud_event_depth: [0.10, 0.40], cloud_ramp_s: 0.4, load: 1.1, load_ou_sigma: 0.03, rf_ohm: 1.0, duration_ms: 300}
+
+# ---------------------------------------------------------------------
+# DC fault current limiter assessment (resistive DC-link FCL)
+# ---------------------------------------------------------------------
+fcl:
+  converter_limit_pu: 0.8     # DC-link current limit when FCL is active
+  trigger_pu: 1.05            # DC-link current trigger (x rated)
+  insertion_delay_s: 0.002
+  recovery_tau_s: 0.15        # resistance decay after fault clearing
+  seeds: 3
+
+# ---------------------------------------------------------------------
+# Real-time HIL timing (Section 6.3 / 7.10)
+# Edit the platform block to the exact laboratory hardware.
+# ---------------------------------------------------------------------
+hil:
+  platform:
+    simulator: OPAL-RT OP4510 (RT-LAB)
+    plant_time_step_us: 50
+    controller_hardware: Intel Core i7 industrial PC, Ubuntu 22.04, Python 3.11 / PyTorch
+    interface: UDP/IP (asynchronous), analog/digital I/O
+  control_deadline_ms: 20.0
+  io_conversion_us: 100.0     # A/D + D/A conversion and RT-LAB I/O latency
+  cycles: 2000
+  packet_bytes_up: 1312       # 41 nodes x 8 features x 4 bytes
+  packet_bytes_down: 24       # 6 setpoints x 4 bytes
+
+figures:
+  dpi: 300
